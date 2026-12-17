@@ -53,6 +53,12 @@
             <small id="acceptedFormats">JPG, JPEG, PNG, WEBP, BMP, GIF</small>
           </label>
 
+          <div class="link-import">
+            <label for="fileUrl">Or import a file from a direct link</label>
+            <div class="link-row"><input id="fileUrl" type="url" placeholder="https://example.com/file.mp4" autocomplete="url"><button id="loadUrlButton" type="button" class="quiet-button">Load link</button></div>
+            <small>Direct file URLs only. The source website must allow browser CORS access; private, login-protected and streaming-page links may not work.</small>
+          </div>
+
           <div id="queuePanel" class="queue-panel hidden">
             <div class="section-row"><strong>Selected files <span id="fileCount" class="count">0</span></strong><button id="clearFiles" class="quiet-button">Clear all</button></div>
             <div id="fileList"></div>
