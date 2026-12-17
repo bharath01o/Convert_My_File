@@ -3,6 +3,7 @@ import { toBlobURL } from "https://unpkg.com/@ffmpeg/util@0.12.2/dist/esm/index.
 
 const $ = id => document.getElementById(id);
 const app = { category:"image", files:[], outputs:[], ffmpeg:null, ffmpegPromise:null, busy:false };
+const OUTPUT_DB = "convertly-ultra-files-v1";
 const definitions = {
  image:{eyebrow:"IMAGE LAB",title:"Image converter",description:"Convert images while preserving as much visual quality as the output format allows.",accept:"JPG, JPEG, PNG, WEBP, BMP, GIF",input:"image/*",formats:[["png","PNG — lossless"],["webp","WebP — efficient"],["jpg","JPEG — compatible"],["avif","AVIF — modern, browser-dependent"]],hint:"PNG is lossless and preserves transparency. WebP or AVIF can reduce file size, but lossy settings may change image detail."},
  document:{eyebrow:"DOCUMENT DESK",title:"Document converter",description:"Convert text-based PDF and Office documents. Complex layouts may need specialist desktop software.",accept:"PDF, DOCX, TXT, CSV, XLSX",input:".pdf,.docx,.txt,.csv,.xlsx",formats:[["pdf","PDF"],["docx","Word DOCX"],["txt","Plain text"],["csv","CSV spreadsheet"],["xlsx","Excel XLSX"]],hint:"Text extraction and document generation are supported. Original page layout, embedded media and advanced formatting may not be preserved."},
@@ -74,12 +75,38 @@ const dropzone=$("dropzone");
 dropzone.addEventListener("drop",e=>addFiles([...e.dataTransfer.files]));
 function validForCategory(file){const e=extension(file.name);if(app.category==="image")return file.type.startsWith("image/")||["jpg","jpeg","png","webp","bmp","gif","avif"].includes(e);if(app.category==="document")return ["pdf","docx","txt","csv","xlsx"].includes(e);if(app.category==="audio")return file.type.startsWith("audio/")||AUDIO_EXTS.includes(e);if(app.category==="video")return file.type.startsWith("video/")||VIDEO_EXTS.includes(e)||AUDIO_EXTS.includes(e);return false}
 function addFiles(files){if(app.busy)return;const accepted=files.filter(validForCategory);app.files.push(...accepted);renderQueue();status(accepted.length===files.length?"":`${files.length-accepted.length} file(s) skipped: unsupported for this category.`)}
+
+// Import a direct downloadable URL. Cross-origin servers must permit CORS.
+$("loadUrlButton").onclick=async()=>{
+  if(app.busy)return;
+  const raw=$("fileUrl").value.trim();
+  if(!raw){status("Paste a direct file link first.");return;}
+  let url;try{url=new URL(raw);if(!["http:","https:"].includes(url.protocol))throw Error();}catch{status("Enter a valid http or https file URL.");return;}
+  const button=$("loadUrlButton");button.disabled=true;button.textContent="Loading…";
+  try{
+    const response=await fetch(url.href,{mode:"cors"});
+    if(!response.ok)throw Error(`Server returned ${response.status}.`);
+    const blob=await response.blob();
+    if(!blob.size)throw Error("The link returned an empty file.");
+    const name=decodeURIComponent(url.pathname.split("/").pop()||"download").split("?")[0]||"download";
+    const file=new File([blob],name,{type:blob.type||"application/octet-stream"});
+    if(!validForCategory(file))throw Error("This file type is not supported in the selected converter.");
+    app.files.push(file);renderQueue();status(`Loaded ${name} from the link.`);
+  }catch(error){status(`Could not load link: ${error.message||error} Check that it is a direct file URL and the host allows CORS.`)}
+  finally{button.disabled=false;button.textContent="Load link";}
+};
+
+// Warn and block accidental reload/navigation while a conversion is running.
+window.addEventListener("beforeunload",event=>{if(app.busy){event.preventDefault();event.returnValue="A conversion is running. Leave this page?";}});
 function renderQueue(){$("queuePanel").classList.toggle("hidden",!app.files.length);$("fileCount").textContent=app.files.length;$("fileList").innerHTML=app.files.map((f,i)=>`<div class="file-row"><span class="file-name">${escapeHTML(f.name)}</span><span class="file-meta">${formatSize(f.size)}</span><button class="remove" data-remove="${i}" aria-label="Remove ${escapeHTML(f.name)}">×</button></div>`).join("");$("fileList").querySelectorAll("[data-remove]").forEach(b=>b.onclick=()=>{app.files.splice(Number(b.dataset.remove),1);renderQueue()});refreshOutputFormats()}
 $("clearFiles").onclick=()=>{if(!app.busy){app.files=[];renderQueue();status("")}};
 $("convertButton").onclick=convertBatch;
 $("downloadAll").onclick=()=>app.outputs.forEach(x=>downloadBlob(x.blob,x.name));
-function downloadBlob(blob,name){const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
-async function convertBatch(){if(!app.files.length||app.busy||!$("outputFormat").value){status("Choose a supported output format for the selected files.");return;}app.busy=true;app.outputs=[];$("resultsPanel").classList.add("hidden");$("convertButton").disabled=true;const files=[...app.files],out=$("outputFormat").value;let completed=0,failed=[];progress(0,"Preparing conversion…");for(const file of files){try{const result=await convertOne(file,out);app.outputs.push({...result,source:file.name});saveHistory(file,result);completed++;}catch(error){failed.push(`${file.name}: ${error.message||error}`)}progress((completed+failed.length)/files.length*100,`Processed ${completed+failed.length} of ${files.length}`);renderResults()}app.busy=false;$("convertButton").disabled=!app.files.length;status(failed.length?`${completed} converted; ${failed.length} failed. ${failed.join(" · ")}`:`Successfully converted ${completed} file(s).`);$("historyBadge").textContent=getHistory().length}
+function downloadBlob(blob,name){const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;a.rel="noopener";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
+function openOutputDB(){return new Promise((resolve,reject)=>{const req=indexedDB.open(OUTPUT_DB,1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains("outputs"))req.result.createObjectStore("outputs",{keyPath:"id"})};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
+async function storeOutput(result){try{const db=await openOutputDB();await new Promise((resolve,reject)=>{const tx=db.transaction("outputs","readwrite");tx.objectStore("outputs").put({id:result.name, name:result.name, blob:result.blob, size:result.size, savedAt:Date.now()});tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});db.close()}catch(error){console.warn("Could not persist converted file",error)}}
+async function restoreOutputs(){try{const db=await openOutputDB();const rows=await new Promise((resolve,reject)=>{const req=db.transaction("outputs","readonly").objectStore("outputs").getAll();req.onsuccess=()=>resolve(req.result||[]);req.onerror=()=>reject(req.error)});db.close();const cutoff=Date.now()-7*24*60*60*1000;app.outputs=rows.filter(x=>x.savedAt>cutoff&&x.blob).map(x=>({name:x.name,blob:x.blob,size:x.size}));renderResults()}catch(error){console.warn("Could not restore previous downloads",error)}}
+async function convertBatch(){if(!app.files.length||app.busy||!$("outputFormat").value){status("Choose a supported output format for the selected files.");return;}app.busy=true;app.outputs=[];$("resultsPanel").classList.add("hidden");$("convertButton").disabled=true;const files=[...app.files],out=$("outputFormat").value;let completed=0,failed=[];progress(0,"Preparing conversion…");for(const file of files){try{const result=await convertOne(file,out);app.outputs.push({...result,source:file.name});await storeOutput(result);saveHistory(file,result);completed++;}catch(error){failed.push(`${file.name}: ${error.message||error}`)}progress((completed+failed.length)/files.length*100,`Processed ${completed+failed.length} of ${files.length}`);renderResults()}app.busy=false;$("convertButton").disabled=!app.files.length;status(failed.length?`${completed} converted; ${failed.length} failed. ${failed.join(" · ")}`:`Successfully converted ${completed} file(s).`);$("historyBadge").textContent=getHistory().length}
 async function convertOne(file,out){if(app.category==="image")return convertImage(file,out);if(app.category==="document")return convertDocument(file,out);return convertMedia(file,out)}
 function loadImage(file){return new Promise((resolve,reject)=>{const url=URL.createObjectURL(file),img=new Image();img.onload=()=>{URL.revokeObjectURL(url);resolve(img)};img.onerror=()=>{URL.revokeObjectURL(url);reject(Error("The browser could not decode this image format."))};img.src=url})}
 async function convertImage(file,out){if(!file.type.startsWith("image/")&&!["jpg","jpeg","png","webp","bmp","gif","avif"].includes(extension(file.name)))throw Error("Not a supported image.");const img=await loadImage(file);let w=img.naturalWidth,h=img.naturalHeight;if($("resizeToggle").checked){const tw=Number($("resizeWidth").value),th=Number($("resizeHeight").value);if(tw>0&&th>0){if($("keepRatio").checked){const scale=Math.min(tw/w,th/h);w=Math.max(1,Math.round(w*scale));h=Math.max(1,Math.round(h*scale))}else{w=tw;h=th}}else if(tw>0){h=Math.round(h*tw/w);w=tw}else if(th>0){w=Math.round(w*th/h);h=th}}
@@ -168,3 +195,4 @@ function renderHistory(){const h=getHistory();$("historyBadge").textContent=h.le
 $("clearHistory").onclick=()=>{localStorage.removeItem("convertly-ultra-history");renderHistory()};
 $("historyBadge").textContent=getHistory().length;
 setCategory("image");
+restoreOutputs();
