@@ -7,7 +7,7 @@ const definitions = {
  image:{eyebrow:"IMAGE LAB",title:"Image converter",description:"Convert images while preserving as much visual quality as the output format allows.",accept:"JPG, JPEG, PNG, WEBP, BMP, GIF",input:"image/*",formats:[["png","PNG — lossless"],["webp","WebP — efficient"],["jpg","JPEG — compatible"],["avif","AVIF — modern, browser-dependent"]],hint:"PNG is lossless and preserves transparency. WebP or AVIF can reduce file size, but lossy settings may change image detail."},
  document:{eyebrow:"DOCUMENT DESK",title:"Document converter",description:"Convert text-based PDF and Office documents. Complex layouts may need specialist desktop software.",accept:"PDF, DOCX, TXT, CSV, XLSX",input:".pdf,.docx,.txt,.csv,.xlsx",formats:[["pdf","PDF"],["docx","Word DOCX"],["txt","Plain text"],["csv","CSV spreadsheet"],["xlsx","Excel XLSX"]],hint:"Text extraction and document generation are supported. Original page layout, embedded media and advanced formatting may not be preserved."},
  audio:{eyebrow:"AUDIO STUDIO",title:"Audio converter",description:"Convert audio between common formats with high-quality encoding options.",accept:"MP3, WAV, M4A, AAC, OGG, FLAC",input:"audio/*",formats:[["wav","WAV — uncompressed PCM"],["flac","FLAC — lossless"],["mp3","MP3 — widely compatible"],["aac","AAC"],["ogg","OGG Vorbis"],["m4a","M4A audio"]],hint:"WAV and FLAC preserve audio quality when the source permits. Converting lossy audio to lossless does not restore lost detail."},
- video:{eyebrow:"VIDEO WORKSHOP",title:"Video converter & audio extractor",description:"Convert video containers or extract the audio track from a supported video.",accept:"MP4, WEBM, MOV, MKV, AVI and audio files",input:"video/*,audio/*",formats:[["mp4","MP4 — H.264/AAC where available"],["webm","WebM — VP8/VP9 and Opus/Vorbis where available"],["mp3","Extract MP3 audio"],["wav","Extract WAV audio"],["aac","Extract AAC audio"],["ogg","Extract OGG audio"]],hint:"Video encoding is resource-intensive. Output codec availability depends on the FFmpeg WebAssembly build and source file."}
+ video:{eyebrow:"VIDEO WORKSHOP",title:"Video converter & audio extractor",description:"Convert video containers or extract the audio track from a supported video.",accept:"MP4, WEBM, MOV, MKV, AVI and audio files",input:"video/*,audio/*",formats:[["mp4","MP4 — H.264/AAC where available"],["webm","WebM — VP8/VP9 and Opus/Vorbis where available"],["mp3","Extract MP3 audio"],["wav","Extract WAV audio"],["aac","Extract AAC audio"],["ogg","Extract OGG audio"]],hint:"Audio extraction skips video decoding and uses faster audio-only encoding. Speed depends on video size, audio codec and your device."}
 };
 const FORMAT_LABELS = {
   png:"PNG — lossless", webp:"WebP — efficient", jpg:"JPEG — compatible", avif:"AVIF — browser-dependent",
@@ -126,25 +126,31 @@ async function convertMedia(file,out){
   const input=`input_${id}.${extension(file.name)||"bin"}`;
   const output=`output_${id}.${out}`;
   const quality=Math.max(1,Math.min(100,Number($("qualitySlider").value)||85));
-  const args=["-i",input];
   const audioOut=["mp3","wav","aac","ogg","m4a","flac"].includes(out);
   try{
-    await ff.writeFile(input,new Uint8Array(await file.arrayBuffer()));
+    // Load the source once. Mapping only the audio stream below prevents FFmpeg
+    // from decoding/re-encoding the video track during audio extraction.
+    const sourceBytes=new Uint8Array(await file.arrayBuffer());
+    await ff.writeFile(input,sourceBytes);
+    const args=["-hide_banner","-i",input];
     if(audioOut){
-      args.push("-map","0:a:0","-vn");
-      if(out==="mp3")args.push("-c:a","libmp3lame","-q:a",String(Math.max(0,Math.min(9,Math.round((100-quality)/12)))));
-      else if(out==="wav")args.push("-c:a","pcm_s24le");
-      else if(out==="flac")args.push("-c:a","flac","-compression_level","5");
-      else if(out==="aac"||out==="m4a")args.push("-c:a","aac","-b:a",`${Math.round(96+quality*1.6)}k`);
-      else if(out==="ogg")args.push("-c:a","libvorbis","-q:a",String(Math.max(0,Math.min(10,Math.round(quality/10)))));
+      args.push("-map","0:a:0","-vn","-sn","-dn","-map_metadata","-1","-threads","1");
+      if(out==="mp3"){
+        // Constant-bitrate MP3 is quick to encode and broadly compatible.
+        args.push("-c:a","libmp3lame","-b:a",quality>=90?"192k":quality>=75?"160k":"128k");
+      }else if(out==="wav") args.push("-c:a","pcm_s16le");
+      else if(out==="flac") args.push("-c:a","flac","-compression_level","0");
+      else if(out==="aac"||out==="m4a") args.push("-c:a","aac","-b:a",quality>=90?"192k":quality>=75?"160k":"128k");
+      else if(out==="ogg") args.push("-c:a","libvorbis","-q:a",quality>=90?"5":quality>=75?"4":"3");
     }else if(out==="mp4"){
-      args.push("-map","0:v:0","-map","0:a:0?","-c:v","libx264","-preset","veryfast","-crf",String(Math.round(35-quality*0.2)),"-c:a","aac","-b:a","192k","-movflags","+faststart");
+      args.push("-map","0:v:0","-map","0:a:0?","-c:v","libx264","-preset","ultrafast","-crf",String(Math.round(35-quality*0.2)),"-threads","1","-c:a","aac","-b:a","128k","-movflags","+faststart");
     }else if(out==="webm"){
-      args.push("-map","0:v:0","-map","0:a:0?","-c:v","libvpx","-crf",String(Math.round(50-quality*0.3)),"-b:v","0","-c:a","libopus","-b:a","128k");
+      args.push("-map","0:v:0","-map","0:a:0?","-c:v","libvpx","-deadline","realtime","-cpu-used","8","-crf",String(Math.round(50-quality*0.3)),"-b:v","0","-threads","1","-c:a","libopus","-b:a","96k");
     }else throw Error(`Output format ${out.toUpperCase()} is not available for media conversion.`);
     args.push("-y",output);
+    progress(5,audioOut?"Extracting audio track (video is not re-encoded)…":"Preparing media encoder…");
     const code=await ff.exec(args);
-    if(code!==0)throw Error(`FFmpeg could not encode ${out.toUpperCase()}. The file may lack an audio/video stream, or this browser build may not include the required codec.`);
+    if(code!==0)throw Error(`Could not create ${out.toUpperCase()}. Check that the source contains an audio track and that this browser build supports the codec.`);
     const data=await ff.readFile(output);
     if(!data||!data.length)throw Error("FFmpeg produced an empty output file.");
     const mime={mp3:"audio/mpeg",wav:"audio/wav",flac:"audio/flac",aac:"audio/aac",m4a:"audio/mp4",ogg:"audio/ogg",mp4:"video/mp4",webm:"video/webm"}[out]||"application/octet-stream";
