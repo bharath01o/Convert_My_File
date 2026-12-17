@@ -48,7 +48,33 @@ function parseCSV(text){const rows=[];let row=[],cell="",quoted=false;for(let i=
 async function xlsxToCSV(file){const XLSX=await import("https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs"),wb=XLSX.read(await file.arrayBuffer()),csv=XLSX.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]]),blob=new Blob([csv],{type:"text/csv;charset=utf-8"});return {blob,name:`${baseName(file.name)}.csv`,size:blob.size}}
 async function xlsxToTXT(file){const XLSX=await import("https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs"),wb=XLSX.read(await file.arrayBuffer()),txt=wb.SheetNames.map(n=>`[${n}]\n${XLSX.utils.sheet_to_csv(wb.Sheets[n],{FS:"\t"})}`).join("\n\n"),blob=new Blob([txt],{type:"text/plain"});return {blob,name:`${baseName(file.name)}.txt`,size:blob.size}}
 async function pdfToTXT(file){const pdfjs=await import("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.168/pdf.min.mjs");pdfjs.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.168/pdf.worker.min.mjs";const pdf=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;let text="";for(let p=1;p<=pdf.numPages;p++){const page=await pdf.getPage(p),content=await page.getTextContent();text+=content.items.map(x=>x.str).join(" ")+"\n\n"}const blob=new Blob([text],{type:"text/plain"});return {blob,name:`${baseName(file.name)}.txt`,size:blob.size}}
-async function getFFmpeg(){if(app.ffmpeg)return app.ffmpeg;if(app.ffmpegPromise)return app.ffmpegPromise;app.ffmpegPromise=(async()=>{const ff=new FFmpeg();ff.on("progress",({progress:p})=>progress(Math.min(98,p*100),"Encoding media…"));const cdn="https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd";await ff.load({coreURL:await toBlobURL(`${cdn}/ffmpeg-core.js`,"text/javascript"),wasmURL:await toBlobURL(`${cdn}/ffmpeg-core.wasm`,"application/wasm")});app.ffmpeg=ff;return ff})();try{return await app.ffmpegPromise}catch(e){app.ffmpegPromise=null;throw e}}
+async function getFFmpeg(){
+  if(app.ffmpeg)return app.ffmpeg;
+  if(app.ffmpegPromise)return app.ffmpegPromise;
+
+  app.ffmpegPromise=(async()=>{
+    const ff=new FFmpeg();
+    ff.on("progress",({progress:p})=>progress(Math.min(98,p*100),"Encoding media…"));
+
+    // GitHub Pages is a different origin from unpkg. FFmpeg creates a module
+    // Worker, and browsers block loading that Worker directly from the CDN.
+    // Fetch the worker and expose it as a same-origin Blob URL instead.
+    const ffmpegPackage="https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/esm";
+    const corePackage="https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd";
+    const [classWorkerURL,coreURL,wasmURL]=await Promise.all([
+      toBlobURL(`${ffmpegPackage}/worker.js`,"text/javascript"),
+      toBlobURL(`${corePackage}/ffmpeg-core.js`,"text/javascript"),
+      toBlobURL(`${corePackage}/ffmpeg-core.wasm`,"application/wasm")
+    ]);
+
+    await ff.load({classWorkerURL,coreURL,wasmURL});
+    app.ffmpeg=ff;
+    return ff;
+  })();
+
+  try{return await app.ffmpegPromise}
+  catch(error){app.ffmpegPromise=null;throw new Error(`FFmpeg could not start. Check your internet connection and whether the CDN is accessible. ${error.message||error}`)}
+}
 async function convertMedia(file,out){const ff=await getFFmpeg(),input=`source_${Date.now()}.${extension(file.name)||"bin"}`,output=`result_${Date.now()}.${out}`;await ff.writeFile(input,new Uint8Array(await file.arrayBuffer()));let args=["-i",input];const audio=["mp3","wav","aac","ogg","m4a","flac"].includes(out);if(audio)args.push("-vn");if(out==="mp3")args.push("-c:a","libmp3lame","-q:a","0");else if(out==="wav")args.push("-c:a","pcm_s24le");else if(out==="flac")args.push("-c:a","flac","-compression_level","5");else if(out==="aac"||out==="m4a")args.push("-c:a","aac","-b:a","256k");else if(out==="ogg")args.push("-c:a","libvorbis","-q:a","8");else if(out==="mp4")args.push("-c:v","libx264","-preset","slow","-crf","18","-c:a","aac","-b:a","256k","-movflags","+faststart");else if(out==="webm")args.push("-c:v","libvpx-vp9","-crf","24","-b:v","0","-c:a","libopus","-b:a","192k");args.push(output);const code=await ff.exec(args);if(code!==0)throw Error("Media encoder failed. The source or requested codec may not be supported by the browser FFmpeg build.");const data=await ff.readFile(output);await ff.deleteFile(input);await ff.deleteFile(output);const mime={mp3:"audio/mpeg",wav:"audio/wav",flac:"audio/flac",aac:"audio/aac",m4a:"audio/mp4",ogg:"audio/ogg",mp4:"video/mp4",webm:"video/webm"}[out]||"application/octet-stream";const blob=new Blob([data.buffer],{type:mime});return {blob,name:`${baseName(file.name)}.${out}`,size:blob.size}}
 function renderResults(){$("resultsPanel").classList.toggle("hidden",!app.outputs.length);$("resultsList").innerHTML=app.outputs.map((x,i)=>`<div class="result-row"><span class="file-name">✓ ${escapeHTML(x.name)} <span class="file-meta">· ${formatSize(x.size)}</span></span><a href="#" class="download-link" data-download="${i}">Download ↓</a></div>`).join("");$("resultsList").querySelectorAll("[data-download]").forEach(a=>a.onclick=e=>{e.preventDefault();const x=app.outputs[Number(a.dataset.download)];downloadBlob(x.blob,x.name)})}
 function getHistory(){try{return JSON.parse(localStorage.getItem("convertly-ultra-history")||"[]")}catch{return []}}
@@ -57,4 +83,3 @@ function renderHistory(){const h=getHistory();$("historyBadge").textContent=h.le
 $("clearHistory").onclick=()=>{localStorage.removeItem("convertly-ultra-history");renderHistory()};
 $("historyBadge").textContent=getHistory().length;
 setCategory("image");
-
