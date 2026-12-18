@@ -56,7 +56,7 @@
           <div class="link-import">
             <label for="fileUrl">Or import a file from a direct link</label>
             <div class="link-row"><input id="fileUrl" type="url" placeholder="https://example.com/file.mp4" autocomplete="url"><button id="loadUrlButton" type="button" class="quiet-button">Load link</button></div>
-            <small>Direct file URLs only. The source website must allow browser CORS access; private, login-protected and streaming-page links may not work.</small>
+            <small>Public direct file URLs only. Convertly tries its Cloudflare Worker if browser CORS blocks the link. The Worker must allow the file host; webpage, private, login-protected and restricted streaming links may not work.</small>
           </div>
 
           <div id="queuePanel" class="queue-panel hidden">
@@ -99,7 +99,7 @@
             <div id="resultsList"></div>
           </div>
         </section>
-        <p class="disclaimer">FORMAT SUPPORT DEPENDS ON YOUR BROWSER AND THE LIBRARIES LOADED. SEE THE README FOR EXACT CONVERSION COVERAGE.</p>
+        <p class="disclaimer">Supported output formats are filtered for the selected file. Remote URL imports require a direct file link and CORS permission from the host. If a link is blocked, download the file first and select it from your device.</p>
       </section>
 
       <section id="historyPage" class="hidden">
