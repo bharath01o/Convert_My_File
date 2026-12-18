@@ -4,6 +4,8 @@ import { toBlobURL } from "https://unpkg.com/@ffmpeg/util@0.12.2/dist/esm/index.
 const $ = id => document.getElementById(id);
 const app = { category:"image", files:[], outputs:[], ffmpeg:null, ffmpegPromise:null, busy:false };
 const OUTPUT_DB = "convertly-ultra-files-v1";
+// Cloudflare Worker used as a CORS-assisted fetch for approved public media hosts.
+const CLOUDFLARE_WORKER_URL = "https://convertly-media.ksbharath858.workers.dev/";
 const definitions = {
  image:{eyebrow:"IMAGE LAB",title:"Image converter",description:"Convert images while preserving as much visual quality as the output format allows.",accept:"JPG, JPEG, PNG, WEBP, BMP, GIF",input:"image/*",formats:[["png","PNG — lossless"],["webp","WebP — efficient"],["jpg","JPEG — compatible"],["avif","AVIF — modern, browser-dependent"]],hint:"PNG is lossless and preserves transparency. WebP or AVIF can reduce file size, but lossy settings may change image detail."},
  document:{eyebrow:"DOCUMENT DESK",title:"Document converter",description:"Convert text-based PDF and Office documents. Complex layouts may need specialist desktop software.",accept:"PDF, DOCX, TXT, CSV, XLSX",input:".pdf,.docx,.txt,.csv,.xlsx",formats:[["pdf","PDF"],["docx","Word DOCX"],["txt","Plain text"],["csv","CSV spreadsheet"],["xlsx","Excel XLSX"]],hint:"Text extraction and document generation are supported. Original page layout, embedded media and advanced formatting may not be preserved."},
@@ -76,24 +78,62 @@ dropzone.addEventListener("drop",e=>addFiles([...e.dataTransfer.files]));
 function validForCategory(file){const e=extension(file.name);if(app.category==="image")return file.type.startsWith("image/")||["jpg","jpeg","png","webp","bmp","gif","avif"].includes(e);if(app.category==="document")return ["pdf","docx","txt","csv","xlsx"].includes(e);if(app.category==="audio")return file.type.startsWith("audio/")||AUDIO_EXTS.includes(e);if(app.category==="video")return file.type.startsWith("video/")||VIDEO_EXTS.includes(e)||AUDIO_EXTS.includes(e);return false}
 function addFiles(files){if(app.busy)return;const accepted=files.filter(validForCategory);app.files.push(...accepted);renderQueue();status(accepted.length===files.length?"":`${files.length-accepted.length} file(s) skipped: unsupported for this category.`)}
 
-// Import a direct downloadable URL. Cross-origin servers must permit CORS.
+// Import a direct downloadable URL. Try normal browser fetch first, then the
+// configured Cloudflare Worker for public hosts explicitly allowed by its code.
+async function fetchRemoteFile(url){
+  try {
+    const direct = await fetch(url.href,{mode:"cors",credentials:"omit",redirect:"follow",cache:"no-store"});
+    if(!direct.ok) throw Error(`The file host returned HTTP ${direct.status} ${direct.statusText||""}.`);
+    if(direct.type==="opaque") throw Error("The host did not expose the file to this website (CORS restriction).");
+    return direct;
+  } catch(directError) {
+    if(!CLOUDFLARE_WORKER_URL) throw directError;
+    const worker = new URL(CLOUDFLARE_WORKER_URL);
+    worker.searchParams.set("url",url.href);
+    let proxied;
+    try {
+      proxied = await fetch(worker.href,{mode:"cors",credentials:"omit",cache:"no-store"});
+    } catch {
+      throw Error("Direct access was blocked by CORS, and the Cloudflare Worker could not be reached.");
+    }
+    if(!proxied.ok){
+      const detail=(await proxied.text()).slice(0,180);
+      if(proxied.status===403) throw Error("Cloudflare Worker rejected this host. Add the media file's exact hostname to the Worker's allowedHosts list, then deploy again.");
+      throw Error(`Cloudflare Worker returned HTTP ${proxied.status}${detail?`: ${detail}`:""}.`);
+    }
+    return proxied;
+  }
+}
+
 $("loadUrlButton").onclick=async()=>{
   if(app.busy)return;
   const raw=$("fileUrl").value.trim();
-  if(!raw){status("Paste a direct file link first.");return;}
-  let url;try{url=new URL(raw);if(!["http:","https:"].includes(url.protocol))throw Error();}catch{status("Enter a valid http or https file URL.");return;}
+  if(!raw){status("Paste a direct downloadable file URL first.");return;}
+  let url;
+  try{
+    url=new URL(raw);
+    if(!["http:","https:"].includes(url.protocol))throw Error("Only http:// and https:// links are supported.");
+  }catch(error){status(error.message||"Enter a valid http or https file URL.");return;}
   const button=$("loadUrlButton");button.disabled=true;button.textContent="Loading…";
   try{
-    const response=await fetch(url.href,{mode:"cors"});
-    if(!response.ok)throw Error(`Server returned ${response.status}.`);
+    const response=await fetchRemoteFile(url);
     const blob=await response.blob();
-    if(!blob.size)throw Error("The link returned an empty file.");
-    const name=decodeURIComponent(url.pathname.split("/").pop()||"download").split("?")[0]||"download";
-    const file=new File([blob],name,{type:blob.type||"application/octet-stream"});
-    if(!validForCategory(file))throw Error("This file type is not supported in the selected converter.");
-    app.files.push(file);renderQueue();status(`Loaded ${name} from the link.`);
-  }catch(error){status(`Could not load link: ${error.message||error} Check that it is a direct file URL and the host allows CORS.`)}
-  finally{button.disabled=false;button.textContent="Load link";}
+    if(!blob.size)throw Error("The URL returned an empty file.");
+    const disposition=response.headers.get("content-disposition")||"";
+    const match=disposition.match(/filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i);
+    let name=match?(match[1]?decodeURIComponent(match[1]):match[2]):decodeURIComponent(url.pathname.split("/").pop()||"download");
+    name=name.replace(/[\\/:*?"<>|]/g,"_").trim()||"download";
+    const contentType=(response.headers.get("content-type")||blob.type||"").toLowerCase();
+    if(contentType.includes("text/html")||/^<!doctype html|^<html/i.test((await blob.slice(0,100).text()).trim())){
+      throw Error("This URL returned a web page, not a media file. Use a direct public file URL, or download it from the original website and select it from your device.");
+    }
+    const file=new File([blob],name,{type:blob.type||contentType||"application/octet-stream"});
+    if(!validForCategory(file))throw Error(`The downloaded file (${extension(name)||"unknown format"}) is not supported in the selected converter. Switch converter category or choose a supported file.`);
+    app.files.push(file);renderQueue();status(`Loaded ${name}. Choose an available output format and convert.`);
+  }catch(error){
+    const message=error.message||String(error);
+    status(`Link import failed: ${message} If this is a webpage rather than a direct media file, open the original website and use its official download option.`);
+  }finally{button.disabled=false;button.textContent="Load link";}
 };
 
 // Warn and block accidental reload/navigation while a conversion is running.
