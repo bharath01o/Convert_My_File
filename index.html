@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Convert My File — Audio, PDF & Document Converter</title>
-  <link rel="stylesheet" href="style.css?v=4" />
+  <link rel="stylesheet" href="style.css?v=5" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
@@ -16,6 +16,17 @@
 
   <main class="container">
     <header class="header animate-in">
+      <!-- Powered by Bharath Badge -->
+      <div class="powered-wrap">
+        <button type="button" class="powered-badge" id="poweredBadge">
+          <span class="badge-dot"></span>
+          Powered by <strong>Bharath</strong>
+        </button>
+        <div class="hello-bubble hidden" id="helloBubble">
+          👋 Hello! You can convert your files here
+        </div>
+      </div>
+
       <div class="logo">
         <span class="logo-icon">⚡</span>
         <h1>Convert My File</h1>
@@ -149,6 +160,6 @@
     </section>
   </main>
 
-  <script src="script.js?v=4"></script>
+  <script src="script.js?v=5"></script>
 </body>
 </html>
