@@ -3,9 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Convert My File — Video to Audio & PDF Converter</title>
-  <link rel="stylesheet" href="style.css?v=3" />
+  <title>Convert My File — Audio, PDF & Document Converter</title>
+  <link rel="stylesheet" href="style.css?v=4" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
   <div class="bg-orb orb-1"></div>
@@ -19,7 +20,7 @@
         <span class="logo-icon">⚡</span>
         <h1>Convert My File</h1>
       </div>
-      <p class="subtitle">Ultra-fast Video to Audio &amp; PDF conversion right in your browser.</p>
+      <p class="subtitle">Ultra-fast Video to Audio, PDF &amp; Document conversion right in your browser.</p>
 
       <!-- Animated Mode Switcher -->
       <div class="mode-tabs" role="tablist">
@@ -28,6 +29,9 @@
         </button>
         <button type="button" class="tab-btn" data-mode="pdf" id="tabPdf">
           📄 To PDF
+        </button>
+        <button type="button" class="tab-btn" data-mode="doc" id="tabDoc">
+          📝 PDF → Doc
         </button>
       </div>
     </header>
@@ -42,7 +46,7 @@
         <button type="button" class="btn-secondary" id="browseBtn">Browse File</button>
       </div>
 
-      <!-- Optional Text-to-PDF Box (shown only in PDF mode) -->
+      <!-- Optional Text-to-PDF Box (shown only in To PDF mode) -->
       <div class="text-pdf-box hidden" id="textPdfBox">
         <div class="divider"><span>OR TYPE / PASTE TEXT TO PDF</span></div>
         <textarea id="pdfTextInput" rows="3" placeholder="Write or paste notes here to convert straight into a PDF..."></textarea>
@@ -95,6 +99,24 @@
           </div>
         </div>
 
+        <!-- PDF -> Document Options -->
+        <div class="options-row hidden" id="docOptions">
+          <div class="option-group">
+            <label for="docFormat">Document Format</label>
+            <select id="docFormat">
+              <option value="doc">Word Document (.doc)</option>
+              <option value="txt">Plain Text (.txt)</option>
+            </select>
+          </div>
+          <div class="option-group">
+            <label for="docPageBreaks">Page Separation</label>
+            <select id="docPageBreaks">
+              <option value="yes">Include Page Headers</option>
+              <option value="no">Continuous Text</option>
+            </select>
+          </div>
+        </div>
+
         <button type="button" class="btn-primary" id="convertBtn">
           <span>⚡ Convert Now</span>
         </button>
@@ -118,6 +140,7 @@
         <div class="success-badge">✓ Conversion Complete</div>
         <p class="result-name" id="resultName">output.wav</p>
         <audio id="audioPreview" controls></audio>
+        <div class="doc-preview hidden" id="docPreview"></div>
         <div class="result-actions">
           <a id="downloadLink" class="btn-primary" download>Download File</a>
           <button type="button" class="btn-secondary" id="resetBtn">Convert Another</button>
@@ -126,6 +149,6 @@
     </section>
   </main>
 
-  <script src="script.js?v=3"></script>
+  <script src="script.js?v=4"></script>
 </body>
 </html>
