@@ -160,7 +160,7 @@ function switchMode(mode) {
     fileInput.multiple = false;
     dropIcon.textContent = "📝";
     dropTitle.textContent = "Drag & drop your PDF here";
-    dropDesc.textContent = "Extract PDF text into Word (.doc) or Text (.txt)";
+    dropDesc.textContent = "Preserve layout in Word (.doc) or extract rows to Text (.txt)";
     docOptions.classList.remove("hidden");
   }
 }
@@ -384,53 +384,103 @@ async function convertPdfToDocument(file) {
   const baseName = file.name.replace(/\.[^/.]+$/, "");
   const outFileName = `${baseName}.${ext}`;
 
-  let extractedText = "";
+  let previewText = "";
   const finish = runFastAnimation(
     [
-      { p: 30, text: "Reading PDF structure..." },
-      { p: 65, text: "Extracting text from pages..." },
-      { p: 90, text: "Formatting document..." },
+      { p: 25, text: "Reading PDF pages..." },
+      { p: 60, text: "Preserving layout, tables & images..." },
+      { p: 88, text: "Building Word document..." },
       { p: 100, text: "Finalizing file..." }
     ],
-    () => showResult(outFileName, { showAudio: false, previewText: extractedText })
+    () => showResult(outFileName, { showAudio: false, previewText })
   );
 
   try {
     const arrayBuffer = await file.arrayBuffer();
     const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-    const chunks = [];
 
-    for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-      const page = await pdf.getPage(pageNum);
-      const content = await page.getTextContent();
-      const pageText = content.items.map((item) => item.str).join(" ");
-      if (includeHeaders) {
-        chunks.push(`--- Page ${pageNum} ---\n${pageText}`);
-      } else {
-        chunks.push(pageText);
+    if (ext === "doc") {
+      // Exact visual conversion: renders each page with tables, photos & signatures intact
+      const pageImages = [];
+      for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+        const page = await pdf.getPage(pageNum);
+        const viewport = page.getViewport({ scale: 2.0 });
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d");
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+
+        await page.render({ canvasContext: ctx, viewport }).promise;
+        const imgData = canvas.toDataURL("image/jpeg", 0.92);
+        const header = includeHeaders
+          ? `<p style="color:#666;font-size:10pt;margin:8pt 0 4pt;">Page ${pageNum} of ${pdf.numPages}</p>`
+          : "";
+        pageImages.push(
+          `<div style="page-break-after:always;margin-bottom:12pt;">${header}<img src="${imgData}" style="width:100%;height:auto;display:block;" /></div>`
+        );
       }
+
+      const docHtml = `
+        <html xmlns:o="urn:schemas-microsoft-com:office:office"
+              xmlns:w="urn:schemas-microsoft-com:office:word"
+              xmlns="http://www.w3.org/TR/REC-html40">
+          <head>
+            <meta charset="utf-8">
+            <title>${baseName}</title>
+            <style>
+              body { margin: 0; padding: 12px; font-family: Arial, sans-serif; }
+              img { max-width: 100%; height: auto; }
+            </style>
+          </head>
+          <body>${pageImages.join("")}</body>
+        </html>`;
+
+      const blob = new Blob(["\ufeff", docHtml], { type: "application/msword" });
+      outputUrl = URL.createObjectURL(blob);
+      previewText = `Converted ${pdf.numPages} page(s) to Word (.doc) with tables, photos, and signatures preserved.`;
+    } else {
+      // Plain Text (.txt): groups text by Y-position so table rows stay on separate lines
+      const chunks = [];
+      for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+        const page = await pdf.getPage(pageNum);
+        const content = await page.getTextContent();
+
+        const items = content.items.slice().sort((a, b) => {
+          const yDiff = b.transform[5] - a.transform[5];
+          if (Math.abs(yDiff) > 4) return yDiff;
+          return a.transform[4] - b.transform[4];
+        });
+
+        const lines = [];
+        let currentLine = [];
+        let lastY = null;
+
+        for (const item of items) {
+          const y = item.transform[5];
+          if (lastY !== null && Math.abs(lastY - y) > 4) {
+            lines.push(currentLine.join(" | "));
+            currentLine = [];
+          }
+          if (item.str.trim()) currentLine.push(item.str.trim());
+          lastY = y;
+        }
+        if (currentLine.length) lines.push(currentLine.join(" | "));
+
+        const pageText = lines.join("\n");
+        chunks.push(includeHeaders ? `--- Page ${pageNum} ---\n${pageText}` : pageText);
+      }
+
+      const extractedText = chunks.join("\n\n").trim() || "No selectable text found in this PDF.";
+      const blob = new Blob([extractedText], { type: "text/plain;charset=utf-8" });
+      outputUrl = URL.createObjectURL(blob);
+      previewText = extractedText;
     }
-
-    extractedText = chunks.join("\n\n").trim() || "No selectable text found in this PDF.";
   } catch (err) {
-    extractedText = "Could not extract text from this PDF file.";
+    previewText = "Could not process this PDF file.";
+    outputUrl = URL.createObjectURL(new Blob([previewText], { type: "text/plain" }));
   }
 
-  let blob;
-  if (ext === "doc") {
-    const escaped = extractedText
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/\n/g, "<br>");
-    const docHtml = `<html><head><meta charset="utf-8"><title>${baseName}</title></head><body style="font-family:Arial,sans-serif;line-height:1.5;">${escaped}</body></html>`;
-    blob = new Blob(["\ufeff", docHtml], { type: "application/msword" });
-  } else {
-    blob = new Blob([extractedText], { type: "text/plain;charset=utf-8" });
-  }
-
-  outputUrl = URL.createObjectURL(blob);
-  setTimeout(finish, 700);
+  setTimeout(finish, 600);
 }
 
 function showResult(fileName, { showAudio = false, previewText = "" } = {}) {
