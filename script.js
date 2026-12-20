@@ -4,9 +4,21 @@ if (window.pdfjsLib) {
 }
 
 // Powered by Bharath click reaction
+// Powered by Bharath click reaction + voice speech
 const poweredBadge = document.getElementById("poweredBadge");
 const helloBubble = document.getElementById("helloBubble");
 let bubbleTimer = null;
+
+function speakGreeting() {
+  if (!("speechSynthesis" in window)) return;
+  window.speechSynthesis.cancel(); // Stop any previous speech
+
+  const message = new SpeechSynthesisUtterance("Hello, you can convert your files here");
+  message.lang = "en-US";
+  message.rate = 1;
+  message.pitch = 1;
+  window.speechSynthesis.speak(message);
+}
 
 if (poweredBadge && helloBubble) {
   poweredBadge.addEventListener("click", () => {
@@ -15,6 +27,7 @@ if (poweredBadge && helloBubble) {
     poweredBadge.classList.add("react");
 
     helloBubble.classList.remove("hidden");
+    speakGreeting();
 
     clearTimeout(bubbleTimer);
     bubbleTimer = setTimeout(() => {
