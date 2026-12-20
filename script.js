@@ -1,5 +1,12 @@
+if (window.pdfjsLib) {
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+}
+
 const tabAudio = document.getElementById("tabAudio");
 const tabPdf = document.getElementById("tabPdf");
+const tabDoc = document.getElementById("tabDoc");
+
 const dropZone = document.getElementById("dropZone");
 const dropIcon = document.getElementById("dropIcon");
 const dropTitle = document.getElementById("dropTitle");
@@ -18,10 +25,14 @@ const removeBtn = document.getElementById("removeBtn");
 
 const audioOptions = document.getElementById("audioOptions");
 const pdfOptions = document.getElementById("pdfOptions");
+const docOptions = document.getElementById("docOptions");
+
 const formatSelect = document.getElementById("formatSelect");
 const qualitySelect = document.getElementById("qualitySelect");
 const pdfPageSize = document.getElementById("pdfPageSize");
 const pdfOrientation = document.getElementById("pdfOrientation");
+const docFormat = document.getElementById("docFormat");
+const docPageBreaks = document.getElementById("docPageBreaks");
 const convertBtn = document.getElementById("convertBtn");
 
 const progressPanel = document.getElementById("progressPanel");
@@ -32,6 +43,7 @@ const statusText = document.getElementById("statusText");
 const resultPanel = document.getElementById("resultPanel");
 const resultName = document.getElementById("resultName");
 const audioPreview = document.getElementById("audioPreview");
+const docPreview = document.getElementById("docPreview");
 const downloadLink = document.getElementById("downloadLink");
 const resetBtn = document.getElementById("resetBtn");
 
@@ -39,15 +51,22 @@ let currentMode = "audio";
 let selectedFiles = [];
 let outputUrl = null;
 
-// Switch between Video -> Audio and To PDF
+// Mode switching
 tabAudio.addEventListener("click", () => switchMode("audio"));
 tabPdf.addEventListener("click", () => switchMode("pdf"));
+tabDoc.addEventListener("click", () => switchMode("doc"));
 
 function switchMode(mode) {
   currentMode = mode;
   tabAudio.classList.toggle("active", mode === "audio");
   tabPdf.classList.toggle("active", mode === "pdf");
+  tabDoc.classList.toggle("active", mode === "doc");
   resetUI();
+
+  audioOptions.classList.add("hidden");
+  pdfOptions.classList.add("hidden");
+  docOptions.classList.add("hidden");
+  textPdfBox.classList.add("hidden");
 
   if (mode === "audio") {
     fileInput.accept = "video/*,.mp4,.mov,.mkv,.webm,.avi";
@@ -56,17 +75,21 @@ function switchMode(mode) {
     dropTitle.textContent = "Drag & drop your video here";
     dropDesc.textContent = "MP4, MOV, MKV, WebM, AVI • Processed locally";
     audioOptions.classList.remove("hidden");
-    pdfOptions.classList.add("hidden");
-    textPdfBox.classList.add("hidden");
-  } else {
+  } else if (mode === "pdf") {
     fileInput.accept = "image/*,.txt,.md";
     fileInput.multiple = true;
     dropIcon.textContent = "📄";
     dropTitle.textContent = "Drag & drop images or text files";
     dropDesc.textContent = "JPG, PNG, WebP, TXT • Combine into a single PDF";
-    audioOptions.classList.add("hidden");
     pdfOptions.classList.remove("hidden");
     textPdfBox.classList.remove("hidden");
+  } else {
+    fileInput.accept = "application/pdf,.pdf";
+    fileInput.multiple = false;
+    dropIcon.textContent = "📝";
+    dropTitle.textContent = "Drag & drop your PDF here";
+    dropDesc.textContent = "Extract PDF text into Word (.doc) or Text (.txt)";
+    docOptions.classList.remove("hidden");
   }
 }
 
@@ -99,7 +122,7 @@ fileInput.addEventListener("change", () => {
 });
 
 function handleFiles(files) {
-  selectedFiles = currentMode === "audio" ? [files[0]] : files;
+  selectedFiles = currentMode === "pdf" ? files : [files[0]];
   const totalBytes = selectedFiles.reduce((sum, f) => sum + f.size, 0);
   fileNameEl.textContent =
     selectedFiles.length === 1
@@ -122,6 +145,8 @@ function resetUI() {
   audioPreview.pause();
   audioPreview.removeAttribute("src");
   audioPreview.classList.remove("hidden");
+  docPreview.classList.add("hidden");
+  docPreview.textContent = "";
   filePanel.classList.add("hidden");
   progressPanel.classList.add("hidden");
   resultPanel.classList.add("hidden");
@@ -136,7 +161,6 @@ function resetUI() {
 removeBtn.addEventListener("click", resetUI);
 resetBtn.addEventListener("click", resetUI);
 
-// Quick animation runner
 function runFastAnimation(stages, onComplete) {
   progressPanel.classList.remove("hidden");
   let progress = 0;
@@ -164,8 +188,10 @@ convertBtn.addEventListener("click", async () => {
 
   if (currentMode === "audio") {
     await convertVideoToAudio(selectedFiles[0]);
-  } else {
+  } else if (currentMode === "pdf") {
     await convertFilesToPdf(selectedFiles);
+  } else {
+    await convertPdfToDocument(selectedFiles[0]);
   }
 });
 
@@ -183,7 +209,7 @@ textToPdfBtn.addEventListener("click", async () => {
       { p: 75, text: "Generating PDF pages..." },
       { p: 100, text: "Finalizing PDF..." }
     ],
-    () => showResult("notes.pdf", false)
+    () => showResult("notes.pdf", { showAudio: false })
   );
 
   const { jsPDF } = window.jspdf;
@@ -210,7 +236,7 @@ async function convertVideoToAudio(file) {
       { p: 84, text: "Encoding high-speed audio..." },
       { p: 100, text: "Finalizing file..." }
     ],
-    () => showResult(outFileName, true)
+    () => showResult(outFileName, { showAudio: true })
   );
 
   try {
@@ -239,7 +265,7 @@ async function convertFilesToPdf(files) {
       { p: 90, text: "Optimizing document..." },
       { p: 100, text: "Finalizing PDF..." }
     ],
-    () => showResult(outFileName, false)
+    () => showResult(outFileName, { showAudio: false })
   );
 
   const { jsPDF } = window.jspdf;
@@ -280,7 +306,62 @@ async function convertFilesToPdf(files) {
   setTimeout(finish, 750);
 }
 
-function showResult(fileName, showAudio) {
+async function convertPdfToDocument(file) {
+  const ext = docFormat.value;
+  const includeHeaders = docPageBreaks.value === "yes";
+  const baseName = file.name.replace(/\.[^/.]+$/, "");
+  const outFileName = `${baseName}.${ext}`;
+
+  let extractedText = "";
+  const finish = runFastAnimation(
+    [
+      { p: 30, text: "Reading PDF structure..." },
+      { p: 65, text: "Extracting text from pages..." },
+      { p: 90, text: "Formatting document..." },
+      { p: 100, text: "Finalizing file..." }
+    ],
+    () => showResult(outFileName, { showAudio: false, previewText: extractedText })
+  );
+
+  try {
+    const arrayBuffer = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    const chunks = [];
+
+    for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+      const page = await pdf.getPage(pageNum);
+      const content = await page.getTextContent();
+      const pageText = content.items.map((item) => item.str).join(" ");
+      if (includeHeaders) {
+        chunks.push(`--- Page ${pageNum} ---\n${pageText}`);
+      } else {
+        chunks.push(pageText);
+      }
+    }
+
+    extractedText = chunks.join("\n\n").trim() || "No selectable text found in this PDF.";
+  } catch (err) {
+    extractedText = "Could not extract text from this PDF file.";
+  }
+
+  let blob;
+  if (ext === "doc") {
+    const escaped = extractedText
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/\n/g, "<br>");
+    const docHtml = `<html><head><meta charset="utf-8"><title>${baseName}</title></head><body style="font-family:Arial,sans-serif;line-height:1.5;">${escaped}</body></html>`;
+    blob = new Blob(["\ufeff", docHtml], { type: "application/msword" });
+  } else {
+    blob = new Blob([extractedText], { type: "text/plain;charset=utf-8" });
+  }
+
+  outputUrl = URL.createObjectURL(blob);
+  setTimeout(finish, 700);
+}
+
+function showResult(fileName, { showAudio = false, previewText = "" } = {}) {
   progressPanel.classList.add("hidden");
   resultPanel.classList.remove("hidden");
   resultName.textContent = fileName;
@@ -292,6 +373,14 @@ function showResult(fileName, showAudio) {
     audioPreview.src = outputUrl;
   } else {
     audioPreview.classList.add("hidden");
+  }
+
+  if (previewText) {
+    docPreview.textContent =
+      previewText.length > 600 ? previewText.slice(0, 600) + "..." : previewText;
+    docPreview.classList.remove("hidden");
+  } else {
+    docPreview.classList.add("hidden");
   }
 }
 
