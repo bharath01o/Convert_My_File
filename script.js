@@ -3,6 +3,26 @@ if (window.pdfjsLib) {
     "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 }
 
+// Powered by Bharath click reaction
+const poweredBadge = document.getElementById("poweredBadge");
+const helloBubble = document.getElementById("helloBubble");
+let bubbleTimer = null;
+
+if (poweredBadge && helloBubble) {
+  poweredBadge.addEventListener("click", () => {
+    poweredBadge.classList.remove("react");
+    void poweredBadge.offsetWidth;
+    poweredBadge.classList.add("react");
+
+    helloBubble.classList.remove("hidden");
+
+    clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(() => {
+      helloBubble.classList.add("hidden");
+    }, 3500);
+  });
+}
+
 const tabAudio = document.getElementById("tabAudio");
 const tabPdf = document.getElementById("tabPdf");
 const tabDoc = document.getElementById("tabDoc");
