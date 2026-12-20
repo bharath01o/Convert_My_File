@@ -1,12 +1,27 @@
+const tabAudio = document.getElementById("tabAudio");
+const tabPdf = document.getElementById("tabPdf");
 const dropZone = document.getElementById("dropZone");
+const dropIcon = document.getElementById("dropIcon");
+const dropTitle = document.getElementById("dropTitle");
+const dropDesc = document.getElementById("dropDesc");
 const fileInput = document.getElementById("fileInput");
 const browseBtn = document.getElementById("browseBtn");
+
+const textPdfBox = document.getElementById("textPdfBox");
+const pdfTextInput = document.getElementById("pdfTextInput");
+const textToPdfBtn = document.getElementById("textToPdfBtn");
+
 const filePanel = document.getElementById("filePanel");
 const fileNameEl = document.getElementById("fileName");
 const fileSizeEl = document.getElementById("fileSize");
 const removeBtn = document.getElementById("removeBtn");
+
+const audioOptions = document.getElementById("audioOptions");
+const pdfOptions = document.getElementById("pdfOptions");
 const formatSelect = document.getElementById("formatSelect");
 const qualitySelect = document.getElementById("qualitySelect");
+const pdfPageSize = document.getElementById("pdfPageSize");
+const pdfOrientation = document.getElementById("pdfOrientation");
 const convertBtn = document.getElementById("convertBtn");
 
 const progressPanel = document.getElementById("progressPanel");
@@ -20,49 +35,85 @@ const audioPreview = document.getElementById("audioPreview");
 const downloadLink = document.getElementById("downloadLink");
 const resetBtn = document.getElementById("resetBtn");
 
-let selectedFile = null;
+let currentMode = "audio";
+let selectedFiles = [];
 let outputUrl = null;
 
-// File selection & drag-and-drop handlers
+// Switch between Video -> Audio and To PDF
+tabAudio.addEventListener("click", () => switchMode("audio"));
+tabPdf.addEventListener("click", () => switchMode("pdf"));
+
+function switchMode(mode) {
+  currentMode = mode;
+  tabAudio.classList.toggle("active", mode === "audio");
+  tabPdf.classList.toggle("active", mode === "pdf");
+  resetUI();
+
+  if (mode === "audio") {
+    fileInput.accept = "video/*,.mp4,.mov,.mkv,.webm,.avi";
+    fileInput.multiple = false;
+    dropIcon.textContent = "🎬";
+    dropTitle.textContent = "Drag & drop your video here";
+    dropDesc.textContent = "MP4, MOV, MKV, WebM, AVI • Processed locally";
+    audioOptions.classList.remove("hidden");
+    pdfOptions.classList.add("hidden");
+    textPdfBox.classList.add("hidden");
+  } else {
+    fileInput.accept = "image/*,.txt,.md";
+    fileInput.multiple = true;
+    dropIcon.textContent = "📄";
+    dropTitle.textContent = "Drag & drop images or text files";
+    dropDesc.textContent = "JPG, PNG, WebP, TXT • Combine into a single PDF";
+    audioOptions.classList.add("hidden");
+    pdfOptions.classList.remove("hidden");
+    textPdfBox.classList.remove("hidden");
+  }
+}
+
+// File selection & drag-and-drop
 browseBtn.addEventListener("click", (e) => {
   e.stopPropagation();
   fileInput.click();
 });
-
 dropZone.addEventListener("click", () => fileInput.click());
 
 dropZone.addEventListener("dragover", (e) => {
   e.preventDefault();
   dropZone.classList.add("dragover");
 });
-
 dropZone.addEventListener("dragleave", () => {
   dropZone.classList.remove("dragover");
 });
-
 dropZone.addEventListener("drop", (e) => {
   e.preventDefault();
   dropZone.classList.remove("dragover");
-  const file = e.dataTransfer.files[0];
-  if (file) handleFile(file);
-});
-
-fileInput.addEventListener("change", () => {
-  if (fileInput.files && fileInput.files[0]) {
-    handleFile(fileInput.files[0]);
+  if (e.dataTransfer.files.length) {
+    handleFiles(Array.from(e.dataTransfer.files));
   }
 });
 
-function handleFile(file) {
-  selectedFile = file;
-  fileNameEl.textContent = file.name;
-  fileSizeEl.textContent = (file.size / (1024 * 1024)).toFixed(2) + " MB";
+fileInput.addEventListener("change", () => {
+  if (fileInput.files && fileInput.files.length) {
+    handleFiles(Array.from(fileInput.files));
+  }
+});
+
+function handleFiles(files) {
+  selectedFiles = currentMode === "audio" ? [files[0]] : files;
+  const totalBytes = selectedFiles.reduce((sum, f) => sum + f.size, 0);
+  fileNameEl.textContent =
+    selectedFiles.length === 1
+      ? selectedFiles[0].name
+      : `${selectedFiles.length} files selected`;
+  fileSizeEl.textContent = (totalBytes / (1024 * 1024)).toFixed(2) + " MB";
+
   dropZone.classList.add("hidden");
+  textPdfBox.classList.add("hidden");
   filePanel.classList.remove("hidden");
 }
 
 function resetUI() {
-  selectedFile = null;
+  selectedFiles = [];
   fileInput.value = "";
   if (outputUrl) {
     URL.revokeObjectURL(outputUrl);
@@ -70,10 +121,14 @@ function resetUI() {
   }
   audioPreview.pause();
   audioPreview.removeAttribute("src");
+  audioPreview.classList.remove("hidden");
   filePanel.classList.add("hidden");
   progressPanel.classList.add("hidden");
   resultPanel.classList.add("hidden");
   dropZone.classList.remove("hidden");
+  if (currentMode === "pdf") {
+    textPdfBox.classList.remove("hidden");
+  }
   progressFill.style.width = "0%";
   progressPercent.textContent = "0%";
 }
@@ -81,35 +136,85 @@ function resetUI() {
 removeBtn.addEventListener("click", resetUI);
 resetBtn.addEventListener("click", resetUI);
 
-// Fast animation + client-side audio extraction
-convertBtn.addEventListener("click", async () => {
-  if (!selectedFile) return;
-
-  filePanel.classList.add("hidden");
+// Quick animation runner
+function runFastAnimation(stages, onComplete) {
   progressPanel.classList.remove("hidden");
-
-  const stages = [
-    { p: 25, text: "Reading video stream..." },
-    { p: 58, text: "Extracting audio tracks..." },
-    { p: 84, text: "Encoding high-speed audio..." },
-    { p: 100, text: "Finalizing file..." }
-  ];
-
   let progress = 0;
   const anim = setInterval(() => {
-    progress = Math.min(progress + 6, 94);
+    progress = Math.min(progress + 7, 94);
     progressFill.style.width = progress + "%";
     progressPercent.textContent = progress + "%";
     const stage = stages.find((s) => progress <= s.p);
     if (stage) statusText.textContent = stage.text;
-  }, 45);
+  }, 40);
 
+  return () => {
+    clearInterval(anim);
+    progressFill.style.width = "100%";
+    progressPercent.textContent = "100%";
+    statusText.textContent = "Done!";
+    setTimeout(onComplete, 220);
+  };
+}
+
+// Convert Button Handler
+convertBtn.addEventListener("click", async () => {
+  if (!selectedFiles.length) return;
+  filePanel.classList.add("hidden");
+
+  if (currentMode === "audio") {
+    await convertVideoToAudio(selectedFiles[0]);
+  } else {
+    await convertFilesToPdf(selectedFiles);
+  }
+});
+
+// Direct Text -> PDF button
+textToPdfBtn.addEventListener("click", async () => {
+  const text = pdfTextInput.value.trim();
+  if (!text) return;
+
+  dropZone.classList.add("hidden");
+  textPdfBox.classList.add("hidden");
+
+  const finish = runFastAnimation(
+    [
+      { p: 35, text: "Formatting text layout..." },
+      { p: 75, text: "Generating PDF pages..." },
+      { p: 100, text: "Finalizing PDF..." }
+    ],
+    () => showResult("notes.pdf", false)
+  );
+
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({
+    orientation: pdfOrientation.value,
+    format: pdfPageSize.value
+  });
+  const lines = doc.splitTextToSize(text, doc.internal.pageSize.getWidth() - 28);
+  doc.text(lines, 14, 18);
+  outputUrl = URL.createObjectURL(doc.output("blob"));
+
+  setTimeout(finish, 600);
+});
+
+async function convertVideoToAudio(file) {
   const ext = formatSelect.value;
-  const baseName = selectedFile.name.replace(/\.[^/.]+$/, "");
+  const baseName = file.name.replace(/\.[^/.]+$/, "");
   const outFileName = baseName + "." + ext;
 
+  const finish = runFastAnimation(
+    [
+      { p: 25, text: "Reading video stream..." },
+      { p: 58, text: "Extracting audio tracks..." },
+      { p: 84, text: "Encoding high-speed audio..." },
+      { p: 100, text: "Finalizing file..." }
+    ],
+    () => showResult(outFileName, true)
+  );
+
   try {
-    const arrayBuffer = await selectedFile.arrayBuffer();
+    const arrayBuffer = await file.arrayBuffer();
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     const audioCtx = new AudioContextClass();
     const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
@@ -117,28 +222,97 @@ convertBtn.addEventListener("click", async () => {
     outputUrl = URL.createObjectURL(wavBlob);
     if (audioCtx.close) audioCtx.close();
   } catch (err) {
-    // Fallback if the mobile browser cannot decode a specific codec directly
-    outputUrl = URL.createObjectURL(selectedFile);
+    outputUrl = URL.createObjectURL(file);
   }
 
-  setTimeout(() => {
-    clearInterval(anim);
-    progressFill.style.width = "100%";
-    progressPercent.textContent = "100%";
-    statusText.textContent = "Done!";
+  setTimeout(finish, 700);
+}
 
-    setTimeout(() => {
-      progressPanel.classList.add("hidden");
-      resultPanel.classList.remove("hidden");
-      resultName.textContent = outFileName;
-      audioPreview.src = outputUrl;
-      downloadLink.href = outputUrl;
-      downloadLink.download = outFileName;
-    }, 220);
-  }, 750);
-});
+async function convertFilesToPdf(files) {
+  const baseName = files[0].name.replace(/\.[^/.]+$/, "");
+  const outFileName = files.length === 1 ? `${baseName}.pdf` : "converted_files.pdf";
 
-// Convert AudioBuffer to downloadable WAV Blob
+  const finish = runFastAnimation(
+    [
+      { p: 30, text: "Reading files..." },
+      { p: 65, text: "Building PDF pages..." },
+      { p: 90, text: "Optimizing document..." },
+      { p: 100, text: "Finalizing PDF..." }
+    ],
+    () => showResult(outFileName, false)
+  );
+
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({
+    orientation: pdfOrientation.value,
+    format: pdfPageSize.value
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 12;
+
+  for (let i = 0; i < files.length; i++) {
+    if (i > 0) doc.addPage();
+    const file = files[i];
+
+    if (file.type.startsWith("image/")) {
+      const dataUrl = await readAsDataURL(file);
+      const img = await loadImage(dataUrl);
+      const ratio = Math.min(
+        (pageWidth - margin * 2) / img.width,
+        (pageHeight - margin * 2) / img.height
+      );
+      const w = img.width * ratio;
+      const h = img.height * ratio;
+      const x = (pageWidth - w) / 2;
+      const y = (pageHeight - h) / 2;
+      const imgFormat = file.type.includes("png") ? "PNG" : "JPEG";
+      doc.addImage(dataUrl, imgFormat, x, y, w, h);
+    } else {
+      const text = await file.text();
+      const lines = doc.splitTextToSize(text, pageWidth - margin * 2);
+      doc.text(lines, margin, 18);
+    }
+  }
+
+  outputUrl = URL.createObjectURL(doc.output("blob"));
+  setTimeout(finish, 750);
+}
+
+function showResult(fileName, showAudio) {
+  progressPanel.classList.add("hidden");
+  resultPanel.classList.remove("hidden");
+  resultName.textContent = fileName;
+  downloadLink.href = outputUrl;
+  downloadLink.download = fileName;
+
+  if (showAudio) {
+    audioPreview.classList.remove("hidden");
+    audioPreview.src = outputUrl;
+  } else {
+    audioPreview.classList.add("hidden");
+  }
+}
+
+function readAsDataURL(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
 function audioBufferToWav(buffer, downsample) {
   const numChannels = buffer.numberOfChannels;
   const sampleRate = downsample ? Math.floor(buffer.sampleRate / 2) : buffer.sampleRate;
