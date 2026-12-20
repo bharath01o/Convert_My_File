@@ -3,21 +3,60 @@ if (window.pdfjsLib) {
     "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 }
 
-// Powered by Bharath click reaction
-// Powered by Bharath click reaction + voice speech
+// Powered by Bharath click reaction + Male Voice Speech
 const poweredBadge = document.getElementById("poweredBadge");
 const helloBubble = document.getElementById("helloBubble");
 let bubbleTimer = null;
 
+function getMaleVoice() {
+  const voices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+  if (!voices.length) return null;
+
+  const maleKeywords = [
+    "male",
+    "david",
+    "mark",
+    "george",
+    "daniel",
+    "alex",
+    "guy",
+    "ravi",
+    "rishi",
+    "prabhat",
+    "google uk english male",
+    "microsoft david",
+    "microsoft mark",
+    "microsoft george"
+  ];
+
+  const englishVoices = voices.filter((v) => v.lang.toLowerCase().startsWith("en"));
+  const pool = englishVoices.length ? englishVoices : voices;
+
+  return (
+    pool.find((v) => maleKeywords.some((k) => v.name.toLowerCase().includes(k))) ||
+    pool[0]
+  );
+}
+
 function speakGreeting() {
   if (!("speechSynthesis" in window)) return;
-  window.speechSynthesis.cancel(); // Stop any previous speech
+  window.speechSynthesis.cancel();
 
   const message = new SpeechSynthesisUtterance("Hello, you can convert your files here");
   message.lang = "en-US";
-  message.rate = 1;
-  message.pitch = 1;
+  const selectedVoice = getMaleVoice();
+  if (selectedVoice) {
+    message.voice = selectedVoice;
+  }
+  // Slightly deeper pitch for a clearer male tone
+  message.pitch = 0.85;
+  message.rate = 0.98;
   window.speechSynthesis.speak(message);
+}
+
+if ("speechSynthesis" in window) {
+  window.speechSynthesis.getVoices();
+  window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
 }
 
 if (poweredBadge && helloBubble) {
