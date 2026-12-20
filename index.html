@@ -1,118 +1,92 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#080d18">
-  <meta name="description" content="Convertly Ultra — private browser-based file, image, audio, video and document converter.">
-  <title>Convertly Ultra — File Converter</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Convert My File — Fast Video to Audio Converter</title>
+  <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <div class="ambient ambient-a"></div><div class="ambient ambient-b"></div>
-  <header class="topbar">
-    <a class="brand" href="#" aria-label="Convertly Ultra home"><span class="brand-mark">C</span><span>convertly<span class="brand-ultra">ULTRA</span></span></a>
-    <div class="top-actions"><span class="privacy"><i></i> Browser-side processing</span><button id="themeBtn" class="icon-button" aria-label="Toggle light and dark theme" title="Toggle theme">☼</button></div>
-  </header>
+  <div class="bg-glow glow-1"></div>
+  <div class="bg-glow glow-2"></div>
 
-  <div class="app-layout">
-    <aside class="sidebar">
-      <div class="side-caption">WORKSPACE</div>
-      <button class="side-link active" data-page="convert"><span>▦</span> Converter</button>
-      <button class="side-link" data-page="history"><span>◷</span> History <b id="historyBadge">0</b></button>
-      <div class="side-note"><div class="note-icon">◇</div><strong>Private by design</strong><p>Your files are processed locally in your browser. They are not uploaded to a Convertly server.</p></div>
-    </aside>
+  <main class="container">
+    <header class="header">
+      <div class="logo">
+        <span class="logo-icon">⚡</span>
+        <h1>Convert My File</h1>
+      </div>
+      <p class="subtitle">Ultra-fast, private video to audio conversion right in your browser.</p>
+    </header>
 
-    <main class="main">
-      <section id="converterPage">
-        <div class="hero">
-          <div><div class="eyebrow">YOUR ALL-IN-ONE FILE WORKSPACE</div><h1>Convert without<br><span>compromise.</span></h1><p>Quality-first file conversion, compression and extraction — right in your browser.</p></div>
-          <div class="hero-orbit" aria-hidden="true"><span>✦</span><i></i><b></b></div>
+    <section class="card">
+      <!-- Upload Zone -->
+      <div class="drop-zone" id="dropZone">
+        <input type="file" id="fileInput" accept="video/*" hidden />
+        <div class="drop-icon">🎬</div>
+        <h2>Drag & drop your video here</h2>
+        <p>MP4, MOV, MKV, WebM, AVI • Processed locally</p>
+        <button type="button" class="btn-secondary" id="browseBtn">Browse File</button>
+      </div>
+
+      <!-- File Info & Options -->
+      <div class="file-panel hidden" id="filePanel">
+        <div class="file-meta">
+          <div class="file-details">
+            <span class="file-name" id="fileName">video.mp4</span>
+            <span class="file-size" id="fileSize">0 MB</span>
+          </div>
+          <button type="button" class="btn-text" id="removeBtn">Remove</button>
         </div>
 
-        <div class="category-tabs" role="tablist" aria-label="Conversion category">
-          <button class="category active" data-category="image">▧ <span>Images</span></button>
-          <button class="category" data-category="document">▤ <span>Documents</span></button>
-          <button class="category" data-category="audio">♫ <span>Audio</span></button>
-          <button class="category" data-category="video">▶ <span>Video</span></button>
+        <div class="options-row">
+          <div class="option-group">
+            <label for="formatSelect">Output Format</label>
+            <select id="formatSelect">
+              <option value="wav">WAV (Lossless)</option>
+              <option value="mp3">MP3 (Fast)</option>
+            </select>
+          </div>
+          <div class="option-group">
+            <label for="qualitySelect">Audio Quality</label>
+            <select id="qualitySelect">
+              <option value="high">High (44.1 kHz)</option>
+              <option value="medium">Standard (22.05 kHz)</option>
+            </select>
+          </div>
         </div>
 
-        <section class="converter-card">
-          <div class="card-heading">
-            <div><div class="eyebrow" id="categoryEyebrow">IMAGE LAB</div><h2 id="categoryTitle">Image converter</h2><p id="categoryDescription">Convert images while preserving as much visual quality as the output format allows.</p></div>
-            <span class="quality-pill">QUALITY FIRST</span>
-          </div>
+        <button type="button" class="btn-primary" id="convertBtn">
+          <span>⚡ Convert Now</span>
+        </button>
+      </div>
 
-          <label class="dropzone" id="dropzone">
-            <input type="file" id="fileInput" multiple>
-            <span class="upload-icon">↑</span>
-            <strong>Drop your files here or <u>browse files</u></strong>
-            <small id="acceptedFormats">JPG, JPEG, PNG, WEBP, BMP, GIF</small>
-          </label>
+      <!-- Fast Conversion Animation -->
+      <div class="progress-panel hidden" id="progressPanel">
+        <div class="equalizer" id="equalizer">
+          <span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <h3 id="statusText">Extracting audio stream...</h3>
+        <div class="progress-bar">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+        <span class="progress-percent" id="progressPercent">0%</span>
+      </div>
 
-          <div class="link-import">
-            <label for="fileUrl">Or import a file from a direct link</label>
-            <div class="link-row"><input id="fileUrl" type="url" placeholder="https://example.com/file.mp4" autocomplete="url"><button id="loadUrlButton" type="button" class="quiet-button">Load link</button></div>
-            <small>Public direct file URLs only. Convertly tries its Cloudflare Worker if browser CORS blocks the link. The Worker must allow the file host; webpage, private, login-protected and restricted streaming links may not work.</small>
-          </div>
+      <!-- Result / Download Panel -->
+      <div class="result-panel hidden" id="resultPanel">
+        <div class="success-badge">✓ Conversion Complete</div>
+        <p class="result-name" id="resultName">audio.wav</p>
+        <audio id="audioPreview" controls></audio>
+        <div class="result-actions">
+          <a id="downloadLink" class="btn-primary" download>Download Audio</a>
+          <button type="button" class="btn-secondary" id="resetBtn">Convert Another</button>
+        </div>
+      </div>
+    </section>
+  </main>
 
-          <div id="queuePanel" class="queue-panel hidden">
-            <div class="section-row"><strong>Selected files <span id="fileCount" class="count">0</span></strong><button id="clearFiles" class="quiet-button">Clear all</button></div>
-            <div id="fileList"></div>
-          </div>
-
-          <div class="settings-grid">
-            <div class="field">
-              <label for="outputFormat">Output format</label>
-              <select id="outputFormat"></select>
-            </div>
-            <div class="field" id="qualityField">
-              <label for="qualitySlider">Quality <strong id="qualityLabel">96%</strong></label>
-              <input id="qualitySlider" type="range" min="60" max="100" value="96">
-              <div class="range-hint"><span>Smaller file</span><span>Higher quality</span></div>
-            </div>
-          </div>
-
-          <div class="advanced-row">
-            <label class="checkline"><input type="checkbox" id="resizeToggle"> Resize output</label>
-            <div id="resizeControls" class="resize-controls hidden">
-              <label>Width <input type="number" id="resizeWidth" min="1" max="12000" placeholder="Original"></label>
-              <label>Height <input type="number" id="resizeHeight" min="1" max="12000" placeholder="Original"></label>
-              <label class="checkline"><input type="checkbox" id="keepRatio" checked> Keep ratio</label>
-            </div>
-          </div>
-
-          <div class="recommendation"><span>✦</span><div><b>Quality-first recommendation</b><p id="recommendationText">PNG preserves lossless image data. WebP or AVIF can reduce file size, but lossy settings may change image detail.</p></div></div>
-          <button id="convertButton" class="primary-button" disabled>Convert files <span>→</span></button>
-
-          <div id="progressPanel" class="progress-panel hidden">
-            <div class="progress-meta"><span id="progressMessage">Preparing…</span><b id="progressPercent">0%</b></div>
-            <div class="progress-track"><i id="progressBar"></i></div>
-          </div>
-          <p id="status" class="status" aria-live="polite"></p>
-
-          <div id="resultsPanel" class="results-panel hidden">
-            <div class="section-row"><strong>Converted files</strong><button id="downloadAll" class="quiet-button">Download all ↓</button></div>
-            <div id="resultsList"></div>
-          </div>
-        </section>
-        <p class="disclaimer">Supported output formats are filtered for the selected file. Remote URL imports require a direct file link and CORS permission from the host. If a link is blocked, download the file first and select it from your device.</p>
-      </section>
-
-      <section id="historyPage" class="hidden">
-        <div class="hero history-hero"><div><div class="eyebrow">YOUR ACTIVITY</div><h1>Conversion<br><span>history.</span></h1><p>Recent conversions recorded on this device.</p></div></div>
-        <section class="converter-card">
-          <div class="section-row"><h2 class="history-title">Recent activity</h2><button id="clearHistory" class="quiet-button">Clear history</button></div>
-          <div id="historyList"></div>
-          <p class="history-note">History stores names, formats, sizes and dates only. It does not store your original or converted files.</p>
-        </section>
-      </section>
-      <footer>CONVERTLY ULTRA <span>·</span> QUALITY FIRST, PRIVACY ALWAYS</footer>
-    </main>
-  </div>
-  <script type="module" src="script.js"></script>
+  <script src="script.js"></script>
 </body>
 </html>
